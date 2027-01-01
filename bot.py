@@ -2,7 +2,7 @@
 """Linbai free-app Telegram bot. Stdlib only.
 
 Env: BOT_TOKEN (required), PORT (health server, default 8080),
-CHECK_INTERVAL seconds between feed checks (default 3600).
+CHECK_INTERVAL seconds between feed checks (default 600).
 Commands: /start subscribe, /free latest iOS free apps, /more latest
 freebies (Epic etc.), /stop unsubscribe. New feed items are pushed to
 subscribers once (dedupe by link, state in state.json).
@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 TOKEN = os.environ.get("BOT_TOKEN", "")
 PORT = int(os.environ.get("PORT", "8080"))
-INTERVAL = int(os.environ.get("CHECK_INTERVAL", "3600"))
+INTERVAL = int(os.environ.get("CHECK_INTERVAL", "600"))
 STATE_FILE = os.environ.get("STATE_FILE", "state.json")
 FEEDS = {
     "free": ("iOS 限免", [
@@ -112,7 +112,7 @@ def handle_message(msg):
         if chat_id not in state["subscribers"]:
             state["subscribers"].append(chat_id)
             save_state()
-        send(chat_id, "已订阅 ✅\n每小时自动查 iOS 限免和免费福利，有新的就推给你。\n"
+        send(chat_id, "已订阅 ✅\n每 10 分钟自动查 iOS 限免和免费福利，有新的就推给你。\n"
                       "/free 最新限免\n/more 最新福利\n/stop 取消订阅")
     elif cmd == "/stop":
         if chat_id in state["subscribers"]:
