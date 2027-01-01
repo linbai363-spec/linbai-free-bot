@@ -22,8 +22,11 @@ PORT = int(os.environ.get("PORT", "8080"))
 INTERVAL = int(os.environ.get("CHECK_INTERVAL", "3600"))
 STATE_FILE = os.environ.get("STATE_FILE", "state.json")
 FEEDS = {
-    "free": ("iOS 限免", "https://apps.oodata.net/rss.xml"),
-    "more": ("免费福利", "https://free.apprcn.com/feed/"),
+    "free": ("iOS 限免", [
+        "https://apps.oodata.net/rss.xml",
+        "https://free.apprcn.com/category/ios/feed/",
+    ]),
+    "more": ("免费福利", ["https://free.apprcn.com/feed/"]),
 }
 UA = {"User-Agent": "Mozilla/5.0 (compatible; LinbaiBot/1.0)"}
 
@@ -49,9 +52,22 @@ def save_state():
         os.replace(tmp, STATE_FILE)
 
 
-def fetch_feed(url, limit=10):
+def fetch_feed(urls, limit=10):
+    if isinstance(urls, str):
+        urls = [urls]
+    last_err = None
+    for url in urls:
+        try:
+            return _fetch_one(url, limit)
+        except Exception as e:
+            print("feed failed", url, e, flush=True)
+            last_err = e
+    raise last_err
+
+
+def _fetch_one(url, limit=10):
     req = urllib.request.Request(url, headers=UA)
-    with urllib.request.urlopen(req, timeout=30) as resp:
+    with urllib.request.urlopen(req, timeout=15) as resp:
         root = ET.fromstring(resp.read())
     items = []
     for item in root.iter("item"):
@@ -106,6 +122,7 @@ def handle_message(msg):
     elif cmd in ("/free", "/more"):
         key = cmd[1:]
         label, url = FEEDS[key]
+        send(chat_id, "查一下，稍等…")
         try:
             send(chat_id, format_items(label, fetch_feed(url, 5)))
         except Exception as e:
