@@ -73,8 +73,11 @@ def _fetch_one(url, limit=10):
     for item in root.iter("item"):
         title = (item.findtext("title") or "").strip()
         link = (item.findtext("link") or "").strip()
+        raw = ET.tostring(item, encoding="unicode")
+        m = re.search(r"apps\.apple\.com/(?:[a-z]{2}/)?app/(?:[^\"/]+/)?id(\d+)", raw)
         if title and link:
-            items.append({"title": re.sub(r"\s+", " ", title), "link": link})
+            items.append({"title": re.sub(r"\s+", " ", title), "link": link,
+                          "app_id": m.group(1) if m else None})
         if len(items) >= limit:
             break
     return items
@@ -97,6 +100,43 @@ def send(chat_id, text):
         print("send failed", chat_id, e, flush=True)
 
 
+def lookup_app(app_id):
+    for country in ("cn", "us"):
+        try:
+            url = f"https://itunes.apple.com/lookup?id={app_id}&country={country}"
+            req = urllib.request.Request(url, headers=UA)
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                data = json.load(resp)
+            if data.get("resultCount"):
+                return data["results"][0]
+        except Exception as e:
+            print("lookup failed", app_id, e, flush=True)
+    return None
+
+
+def send_item(chat_id, label, it):
+    """Send one item as photo + caption when possible, else text."""
+    caption = f"【{label}】{it['title']}\n{it['link']}"
+    photo = None
+    if it.get("app_id"):
+        app = lookup_app(it["app_id"])
+        if app:
+            shots = app.get("screenshotUrls") or []
+            photo = shots[0] if shots else app.get("artworkUrl512")
+            price = app.get("formattedPrice", "")
+            store = f"https://apps.apple.com/cn/app/id{it['app_id']}"
+            caption = (f"【{label}】{it['title']}\n"
+                       f"现价：{price}\n下载：{store}\n详情：{it['link']}")
+    if photo:
+        try:
+            tg("sendPhoto", chat_id=chat_id, photo=photo,
+               caption=caption[:1024])
+            return
+        except Exception as e:
+            print("sendPhoto failed", e, flush=True)
+    send(chat_id, caption)
+
+
 def format_items(label, items):
     lines = [f"【{label}】最新 {len(items)} 条"]
     for it in items:
@@ -112,7 +152,7 @@ def handle_message(msg):
         if chat_id not in state["subscribers"]:
             state["subscribers"].append(chat_id)
             save_state()
-        send(chat_id, "已订阅 ✅\n每 10 分钟自动查 iOS 限免和免费福利，有新的就推给你。\n"
+        send(chat_id, "已订阅 ✅\n每 5 分钟自动查 iOS 限免和免费福利，有新的就推给你。\n"
                       "/free 最新限免\n/more 最新福利\n/stop 取消订阅")
     elif cmd == "/stop":
         if chat_id in state["subscribers"]:
@@ -124,7 +164,8 @@ def handle_message(msg):
         label, url = FEEDS[key]
         send(chat_id, "查一下，稍等…")
         try:
-            send(chat_id, format_items(label, fetch_feed(url, 5)))
+            for it in fetch_feed(url, 3):
+                send_item(chat_id, label, it)
         except Exception as e:
             send(chat_id, f"暂时查不到，稍后再试。（{e}）")
     elif cmd == "/help":
@@ -160,9 +201,9 @@ def check_loop():
                     state["seen"].append(it["link"])
             save_state()
             if new and not first and state["subscribers"]:
-                text = format_items(label + " · 新上架", new[:5])
                 for chat_id in list(state["subscribers"]):
-                    send(chat_id, text)
+                    for it in new[:5]:
+                        send_item(chat_id, label + " · 新上架", it)
             print(f"checked {key}: {len(items)} items, {len(new)} new",
                   flush=True)
         first = False
